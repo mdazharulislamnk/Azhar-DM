@@ -1,0 +1,5 @@
+PySide6-Essentials>=6.7.0
+requests>=2.31.0
+Pillow>=10.0.0
+fpdf2>=2.7.0
+pyinstaller>=6.0.0

@@ -1,0 +1,60 @@
+# =============================================================================
+# Azhar Download Manager (ADM) — .gitignore
+# =============================================================================
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# PyInstaller build scratch
+build/
+dist/
+*.manifest
+*.log
+
+# Compiled releases & installers (distribute via GitHub Releases)
+release/
+Output/
+
+# Large third-party binaries (ffmpeg.exe exceeds GitHub's 100 MB limit).
+# Run scripts/fetch-binaries.ps1 after cloning to populate bin/.
+bin/*.exe
+bin/*.dll
+bin/*.zip
+!bin/.gitkeep
+
+# Local user data, temp files & downloads
+settings.json
+*.db
+*.db-wal
+*.db-shm
+*.adm.part
+*.part
+*.ytdl
+*.tmp
+*.bak
+*.mp4
+*.m4a
+*.mp3
+*.wav
+*.webm
+*.mkv
+*.iso
+
+# IDE & OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.lnk

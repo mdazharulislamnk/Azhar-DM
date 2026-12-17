@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Azhar Download Manager</title>
+  <style>
+    body {
+      width: 330px;
+      margin: 0;
+      padding: 14px;
+      background: #0b1120;
+      color: #f1f5f9;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 12px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .title { font-size: 15px; font-weight: 700; color: #38bdf8; }
+    .pill {
+      font-size: 11px; font-weight: 700; padding: 3px 9px;
+      border-radius: 999px; background: #1e293b; color: #94a3b8;
+    }
+    .pill.ok { background: #052e16; color: #4ade80; }
+    .pill.err { background: #450a0a; color: #f87171; }
+    .card {
+      background: #162036; border: 1px solid #26344f;
+      border-radius: 10px; padding: 10px 12px; margin-bottom: 10px;
+    }
+    .grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;
+    }
+    label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .btn-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    button {
+      flex: 1; padding: 8px 10px; border: none; border-radius: 8px;
+      font-weight: 700; font-size: 12px; cursor: pointer;
+    }
+    .primary { background: #38bdf8; color: #06101f; }
+    .secondary { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; flex: 0 0 auto; }
+    .hist-item {
+      padding: 6px 8px; border-radius: 7px; background: #0f172a;
+      margin-bottom: 5px; display: flex; justify-content: space-between; gap: 8px;
+    }
+    .hist-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+    .hist-st { font-size: 11px; font-weight: 700; color: #38bdf8; }
+    #msg { font-size: 11px; color: #94a3b8; text-align: center; min-height: 14px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <span class="title">Azhar Download Manager</span>
+    <span id="statusPill" class="pill">Checking...</span>
+  </div>
+
+  <div class="btn-row">
+    <button id="sendPageBtn" class="primary">↓ Download Current Page / Video</button>
+    <button id="reconnectBtn" class="secondary" title="Reconnect">↻</button>
+  </div>
+
+  <div class="card">
+    <label style="font-weight:700;">
+      <input type="checkbox" id="autoCatch" checked />
+      <span>Enable automatic download interception</span>
+    </label>
+    <div class="grid" id="catGrid"></div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:700;margin-bottom:6px;color:#cbd5e1;">Recent Downloads (Synced)</div>
+    <div id="histList" style="max-height:130px;overflow-y:auto;">Loading...</div>
+  </div>
+
+  <div id="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
