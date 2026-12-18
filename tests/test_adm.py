@@ -524,5 +524,209 @@ class TestExtensionPackagesAndStoreCompliance(unittest.TestCase):
                 self.assertIn("chrome-extension://fplaogomcjnplfaophmbdpjjifbcpcoc/", origins)
 
 
+class TestDropTargetFeature(unittest.TestCase):
+    def test_url_extraction_from_text_html_and_files(self) -> None:
+        from adm.utils import (
+            extract_urls_from_html,
+            extract_urls_from_local_file,
+            extract_urls_from_text,
+        )
+
+        # Text with punctuation, duplicates, and bare www links
+        urls = extract_urls_from_text(
+            "Check https://example.com/file.zip, also (https://youtu.be/dQw4w9WgXcQ) "
+            "and duplicate https://example.com/file.zip\nwww.github.com/test/repo"
+        )
+        self.assertEqual(
+            urls,
+            [
+                "https://example.com/file.zip",
+                "https://youtu.be/dQw4w9WgXcQ",
+                "https://www.github.com/test/repo",
+            ],
+        )
+
+        # HTML anchor link prioritized over thumbnail image & entities unescaped
+        html_payload = (
+            '<a href="https://www.youtube.com/watch?v=abc123def45&amp;t=10">'
+            '<img src="https://i.ytimg.com/vi/abc123def45/hqdefault.jpg"></a>'
+        )
+        self.assertEqual(
+            extract_urls_from_html(html_payload),
+            ["https://www.youtube.com/watch?v=abc123def45&t=10"],
+        )
+
+        # Standalone image fallback when no anchor exists
+        self.assertEqual(
+            extract_urls_from_html('<img src="https://cdn.example.com/pic.png">'),
+            ["https://cdn.example.com/pic.png"],
+        )
+
+        # Local .url shortcut & .txt list files
+        with tempfile.TemporaryDirectory() as td:
+            url_shortcut = Path(td) / "shortcut.url"
+            url_shortcut.write_text(
+                "[InternetShortcut]\nURL=https://releases.ubuntu.com/test.iso\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                extract_urls_from_local_file(url_shortcut),
+                ["https://releases.ubuntu.com/test.iso"],
+            )
+
+            txt_list = Path(td) / "links.txt"
+            txt_list.write_text(
+                "https://example.com/a.zip\nnot a url\nhttps://example.com/b.zip\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                extract_urls_from_local_file(txt_list),
+                ["https://example.com/a.zip", "https://example.com/b.zip"],
+            )
+
+    def test_drop_target_widget_drag_drop_sync_and_painting(self) -> None:
+        from unittest.mock import patch
+        from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+        from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent
+        from PySide6.QtWidgets import QApplication
+
+        from adm.dialogs import BatchDownloadDialog
+        from adm.main_window import MainWindow
+        from adm.utils import extract_urls_from_mime_data
+
+        app = QApplication.instance() or QApplication([])
+
+        # Verify MIME extraction for x-moz-url and UniformResourceLocatorW
+        moz_md = QMimeData()
+        moz_md.setData(
+            "text/x-moz-url",
+            "https://example.com/installer.exe\nInstaller".encode("utf-16-le"),
+        )
+        self.assertEqual(extract_urls_from_mime_data(moz_md), ["https://example.com/installer.exe"])
+
+        win_md = QMimeData()
+        win_md.setData(
+            "UniformResourceLocatorW",
+            "https://example.com/archive.7z\x00".encode("utf-16-le"),
+        )
+        self.assertEqual(extract_urls_from_mime_data(win_md), ["https://example.com/archive.7z"])
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(AppSettings, "settings_file", return_value=Path(td) / "settings.json"):
+                settings = AppSettings(base_download_dir=td, minimize_to_tray=False, show_drop_target=False)
+                store = DownloadStore(Path(td) / "drop_test.db")
+                win = MainWindow(settings, store, bridge_port=0)
+                try:
+                    dt = win.drop_target
+                    self.assertTrue(dt.acceptDrops())
+                    self.assertTrue(bool(dt.windowFlags() & Qt.WindowType.FramelessWindowHint))
+                    self.assertTrue(bool(dt.windowFlags() & Qt.WindowType.WindowStaysOnTopHint))
+
+                    # Toggle on via MainWindow -> visible & synced
+                    win.drop_btn.setChecked(True)
+                    win._toggle_drop_target()
+                    app.processEvents()
+                    self.assertTrue(dt.isVisible())
+                    self.assertTrue(win.settings.show_drop_target)
+                    self.assertTrue(win.tray_drop_act.isChecked())
+
+                    # Off-screen saved coordinates must safely fall back onto visible screen
+                    dt.restore_position(-99999, -99999)
+                    self.assertGreater(dt.x(), -5000)
+                    self.assertGreater(dt.y(), -5000)
+
+                    # Invalid drag enter must be rejected
+                    bad_md = QMimeData()
+                    bad_md.setText("just random non-url text")
+                    bad_ev = QDragEnterEvent(
+                        QPointF(50, 30).toPoint(),
+                        Qt.DropAction.CopyAction,
+                        bad_md,
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    )
+                    dt.dragEnterEvent(bad_ev)
+                    self.assertFalse(bad_ev.isAccepted())
+                    self.assertEqual(dt._drag_state, "invalid")
+                    dt.grab()  # Exercises invalid paint path
+
+                    dt.dragLeaveEvent(QDragLeaveEvent())
+                    self.assertEqual(dt._drag_state, "idle")
+
+                    # Valid drag enter + move + drop must accept IMMEDIATELY and emit asynchronously
+                    good_md = QMimeData()
+                    good_md.setUrls([QUrl("https://example.com/demo.zip")])
+                    enter_ev = QDragEnterEvent(
+                        QPointF(50, 30).toPoint(),
+                        Qt.DropAction.CopyAction | Qt.DropAction.LinkAction,
+                        good_md,
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    )
+                    dt.dragEnterEvent(enter_ev)
+                    self.assertTrue(enter_ev.isAccepted())
+                    self.assertEqual(dt._drag_state, "valid")
+                    dt.grab()  # Exercises valid-hover paint path
+
+                    move_ev = QDragMoveEvent(
+                        QPointF(60, 35).toPoint(),
+                        Qt.DropAction.CopyAction | Qt.DropAction.LinkAction,
+                        good_md,
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    )
+                    dt.dragMoveEvent(move_ev)
+                    self.assertTrue(move_ev.isAccepted())
+
+                    received_urls: list[list[str]] = []
+                    dt.urls_dropped.disconnect()
+                    dt.urls_dropped.connect(lambda u: received_urls.append(u))
+
+                    drop_ev = QDropEvent(
+                        QPointF(60, 35).toPoint(),
+                        Qt.DropAction.CopyAction | Qt.DropAction.LinkAction,
+                        good_md,
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    )
+                    dt.dropEvent(drop_ev)
+                    self.assertTrue(drop_ev.isAccepted())
+                    self.assertEqual(dt._drag_state, "captured")
+                    # Crucially, emission is deferred via singleShot(0) so dropEvent never blocks Windows OLE!
+                    self.assertEqual(received_urls, [])
+                    dt.grab()  # Exercises captured paint path
+
+                    app.processEvents()
+                    self.assertEqual(received_urls, [["https://example.com/demo.zip"]])
+
+                    # Live stats + theme toggle painting check
+                    dt.set_live_stats(2, 2_500_000.0, 48.0)
+                    dt._drag_state = "idle"
+                    dt.grab()
+                    win._toggle_theme()
+                    dt.grab()
+
+                    # Closing via user button syncs MainWindow button, tray action & settings
+                    dt._hide_by_user()
+                    app.processEvents()
+                    self.assertFalse(dt.isVisible())
+                    self.assertFalse(win.drop_btn.isChecked())
+                    self.assertFalse(win.tray_drop_act.isChecked())
+                    self.assertFalse(win.settings.show_drop_target)
+
+                    # BatchDownloadDialog pre-populates multiple dropped URLs cleanly
+                    bdlg = BatchDownloadDialog(
+                        settings,
+                        parent=win,
+                        initial_urls=["https://example.com/1.zip", "https://example.com/2.zip"],
+                    )
+                    self.assertEqual(len(bdlg.get_batch()["urls"]), 2)
+                    bdlg.close()
+                finally:
+                    win._really_quitting = True
+                    win.close()
+                app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

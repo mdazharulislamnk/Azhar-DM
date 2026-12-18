@@ -1011,7 +1011,12 @@ class DownloadCompleteDialog(QDialog):
 # 6. IDM Batch / Wildcard / TXT Import Download Dialog
 # =============================================================================
 class BatchDownloadDialog(QDialog):
-    def __init__(self, settings: AppSettings, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        settings: AppSettings,
+        parent: QWidget | None = None,
+        initial_urls: list[str] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.settings = settings
         self.start_immediately = True
@@ -1079,6 +1084,10 @@ class BatchDownloadDialog(QDialog):
         btns.addWidget(start_btn)
         btns.addWidget(cancel_btn)
         lay.addLayout(btns)
+
+        if initial_urls:
+            self.input_edit.setPlainText("\n".join(u for u in initial_urls if u))
+            self._refresh_preview()
 
     def _import_txt(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Import URLs from TXT File", "", "Text Files (*.txt);;All Files (*)")

@@ -130,6 +130,9 @@ class AppSettings:
     show_progress_popup: bool = True
     show_complete_dialog: bool = True
     show_drop_target: bool = False
+    drop_target_x: int | None = None
+    drop_target_y: int | None = None
+    drop_target_opacity: float = 0.95
     auto_start_intercepted: bool = False  # If True, start browser downloads without showing dialog
     browser_interception_enabled: bool = True
     intercept_categories: dict[str, bool] = field(default_factory=default_intercept_categories)
@@ -181,6 +184,22 @@ class AppSettings:
                     show_progress_popup=bool(raw.get("show_progress_popup", True)),
                     show_complete_dialog=bool(raw.get("show_complete_dialog", True)),
                     show_drop_target=bool(raw.get("show_drop_target", False)),
+                    drop_target_x=(
+                        int(raw["drop_target_x"])
+                        if isinstance(raw.get("drop_target_x"), (int, float))
+                        and not isinstance(raw.get("drop_target_x"), bool)
+                        else None
+                    ),
+                    drop_target_y=(
+                        int(raw["drop_target_y"])
+                        if isinstance(raw.get("drop_target_y"), (int, float))
+                        and not isinstance(raw.get("drop_target_y"), bool)
+                        else None
+                    ),
+                    drop_target_opacity=max(
+                        0.55,
+                        min(1.0, float(raw.get("drop_target_opacity", 0.95))),
+                    ),
                     auto_start_intercepted=bool(raw.get("auto_start_intercepted", False)),
                     browser_interception_enabled=bool(raw.get("browser_interception_enabled", True)),
                     intercept_categories=merged_intercept,

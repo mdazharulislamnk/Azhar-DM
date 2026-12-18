@@ -48,6 +48,7 @@ from adm.manager import DownloadManager
 from adm.storage import DownloadRecord, DownloadStore
 from adm.utils import (
     detect_category,
+    extract_urls_from_mime_data,
     format_bytes,
     format_eta,
     format_speed,
@@ -86,8 +87,24 @@ class MainWindow(QMainWindow):
         self._really_quitting = False
         self._banner_min_until = time.monotonic() + 30.0
 
-        self.drop_target = DropTargetWidget()
-        self.drop_target.url_dropped.connect(lambda u: self._open_add_dialog(initial_url=u))
+        self.drop_target = DropTargetWidget(
+            dark_mode=(self.settings.theme == "dark"),
+            opacity=self.settings.drop_target_opacity,
+        )
+        self.drop_target.urls_dropped.connect(lambda urls: self._handle_dropped_urls(urls, from_drop_target=True))
+        self.drop_target.paste_requested.connect(self._handle_drop_target_paste)
+        self.drop_target.add_url_requested.connect(
+            lambda: self._open_add_dialog(independent_if_hidden=True, bring_to_front=True)
+        )
+        self.drop_target.batch_requested.connect(
+            lambda: self._open_batch_dialog(independent_if_hidden=True, bring_to_front=True)
+        )
+        self.drop_target.open_main_requested.connect(self._restore_from_tray)
+        self.drop_target.pause_all_requested.connect(self.manager.pause_all)
+        self.drop_target.closed_by_user.connect(self._on_drop_target_closed)
+        self.drop_target.position_changed.connect(self._on_drop_target_moved)
+        self.drop_target.opacity_changed.connect(self._on_drop_target_opacity_changed)
+        self.drop_target.restore_position(self.settings.drop_target_x, self.settings.drop_target_y)
 
         self._setup_window()
         self._build_ui()
@@ -98,6 +115,7 @@ class MainWindow(QMainWindow):
 
         if self.settings.show_drop_target:
             self.drop_target.show()
+            self.drop_target.raise_()
 
         # Lightweight 500ms footer speed refresh timer
         self._ui_timer = QTimer(self)
@@ -128,6 +146,10 @@ class MainWindow(QMainWindow):
         act_show.triggered.connect(self._restore_from_tray)
         act_add = QAction("+ Add URL...", self)
         act_add.triggered.connect(lambda: (self._restore_from_tray(), self._open_add_dialog()))
+        self.tray_drop_act = QAction("Show Drop Target", self)
+        self.tray_drop_act.setCheckable(True)
+        self.tray_drop_act.setChecked(self.settings.show_drop_target)
+        self.tray_drop_act.triggered.connect(lambda checked: self._set_drop_target_visible(checked))
         act_pause = QAction("Pause All Downloads", self)
         act_pause.triggered.connect(self.manager.pause_all)
         act_quit = QAction("Exit", self)
@@ -135,6 +157,7 @@ class MainWindow(QMainWindow):
 
         tray_menu.addAction(act_show)
         tray_menu.addAction(act_add)
+        tray_menu.addAction(self.tray_drop_act)
         tray_menu.addSeparator()
         tray_menu.addAction(act_pause)
         tray_menu.addSeparator()
@@ -151,24 +174,27 @@ class MainWindow(QMainWindow):
         ):
             self._restore_from_tray()
 
-    def _restore_from_tray(self) -> None:
-        if self.isMinimized():
-            self.showNormal()
+    def _bring_window_to_front(self, win: QWidget) -> None:
+        if win.isMinimized():
+            win.showNormal()
         else:
-            self.show()
-        self.setWindowState(
-            (self.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive
+            win.show()
+        win.setWindowState(
+            (win.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive
         )
-        self.raise_()
-        self.activateWindow()
+        win.raise_()
+        win.activateWindow()
         if sys.platform == "win32":
             try:
-                hwnd = int(self.winId())
+                hwnd = int(win.winId())
                 user32 = ctypes.windll.user32
                 user32.ShowWindow(hwnd, 9)  # SW_RESTORE
                 user32.SetForegroundWindow(hwnd)
             except Exception:
                 pass
+
+    def _restore_from_tray(self) -> None:
+        self._bring_window_to_front(self)
 
     # ---------------------- UI Layout ---------------------- #
     def _build_ui(self) -> None:
@@ -237,7 +263,7 @@ class MainWindow(QMainWindow):
 
         btn_batch = QPushButton("Batch")
         btn_batch.setObjectName("ToolbarBtn")
-        btn_batch.clicked.connect(self._open_batch_dialog)
+        btn_batch.clicked.connect(lambda: self._open_batch_dialog())
 
         btn_resume = QPushButton("▶ Resume")
         btn_resume.setObjectName("ToolbarBtn")
@@ -545,14 +571,76 @@ class MainWindow(QMainWindow):
 
     # ---------------------- Drag & Drop on Main Window ---------------------- #
     def dragEnterEvent(self, event: Any) -> None:
-        if event.mimeData().hasUrls() or event.mimeData().hasText():
-            event.acceptProposedAction()
+        if extract_urls_from_mime_data(event.mimeData()):
+            possible = event.possibleActions()
+            if possible & Qt.DropAction.CopyAction:
+                event.setDropAction(Qt.DropAction.CopyAction)
+                event.accept()
+            elif possible & Qt.DropAction.LinkAction:
+                event.setDropAction(Qt.DropAction.LinkAction)
+                event.accept()
+            else:
+                event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: Any) -> None:
+        if extract_urls_from_mime_data(event.mimeData()):
+            possible = event.possibleActions()
+            if possible & Qt.DropAction.CopyAction:
+                event.setDropAction(Qt.DropAction.CopyAction)
+                event.accept()
+            elif possible & Qt.DropAction.LinkAction:
+                event.setDropAction(Qt.DropAction.LinkAction)
+                event.accept()
+            else:
+                event.acceptProposedAction()
+        else:
+            event.ignore()
 
     def dropEvent(self, event: Any) -> None:
-        md = event.mimeData()
-        url = md.urls()[0].toString() if md.hasUrls() else md.text().strip()
-        if is_valid_url(url):
-            self._open_add_dialog(initial_url=url)
+        urls = extract_urls_from_mime_data(event.mimeData())
+        if urls:
+            possible = event.possibleActions()
+            if possible & Qt.DropAction.CopyAction:
+                event.setDropAction(Qt.DropAction.CopyAction)
+                event.accept()
+            elif possible & Qt.DropAction.LinkAction:
+                event.setDropAction(Qt.DropAction.LinkAction)
+                event.accept()
+            else:
+                event.acceptProposedAction()
+            captured = list(urls)
+            QTimer.singleShot(0, lambda: self._handle_dropped_urls(captured, from_drop_target=False))
+        else:
+            event.ignore()
+
+    def _handle_dropped_urls(self, urls: list[str], from_drop_target: bool = False) -> None:
+        valid = [u for u in urls if is_valid_url(u)]
+        if not valid:
+            return
+        if len(valid) == 1:
+            self._open_add_dialog(
+                initial_url=valid[0],
+                independent_if_hidden=from_drop_target,
+                bring_to_front=from_drop_target,
+            )
+        else:
+            self._open_batch_dialog(
+                initial_urls=valid,
+                independent_if_hidden=from_drop_target,
+                bring_to_front=from_drop_target,
+            )
+
+    def _handle_drop_target_paste(self) -> None:
+        cb = QApplication.clipboard()
+        urls = extract_urls_from_mime_data(cb.mimeData()) if cb else []
+        if len(urls) == 1:
+            self._open_add_dialog(initial_url=urls[0], independent_if_hidden=True, bring_to_front=True)
+        elif len(urls) > 1:
+            self._open_batch_dialog(initial_urls=urls, independent_if_hidden=True, bring_to_front=True)
+        else:
+            self._open_add_dialog(independent_if_hidden=True, bring_to_front=True)
 
     # ---------------------- Theme & Visuals ---------------------- #
     def _apply_theme(self) -> None:
@@ -562,6 +650,7 @@ class MainWindow(QMainWindow):
             app.setStyleSheet(DARK_QSS if dark else LIGHT_QSS)
         self.theme_btn.setText("☀ Light" if dark else "☾ Dark")
         self._progress_delegate.dark_mode = dark
+        self.drop_target.set_dark_mode(dark)
         for dlg in self._progress_popups.values():
             dlg.seg_bar.set_dark_mode(dark)
         self.table.viewport().update()
@@ -571,14 +660,41 @@ class MainWindow(QMainWindow):
         self.settings.save()
         self._apply_theme()
 
-    def _toggle_drop_target(self) -> None:
-        show = self.drop_btn.isChecked()
+    def _set_drop_target_visible(self, show: bool, save: bool = True) -> None:
+        show = bool(show)
         self.settings.show_drop_target = show
-        self.settings.save()
+        if save:
+            self.settings.save()
+        if hasattr(self, "drop_btn"):
+            self.drop_btn.blockSignals(True)
+            self.drop_btn.setChecked(show)
+            self.drop_btn.blockSignals(False)
+        if hasattr(self, "tray_drop_act"):
+            self.tray_drop_act.blockSignals(True)
+            self.tray_drop_act.setChecked(show)
+            self.tray_drop_act.blockSignals(False)
         if show:
+            self.drop_target.restore_position(self.settings.drop_target_x, self.settings.drop_target_y)
+            self.drop_target.set_dark_mode(self.settings.theme == "dark")
             self.drop_target.show()
+            self.drop_target.raise_()
         else:
             self.drop_target.hide()
+
+    def _toggle_drop_target(self) -> None:
+        self._set_drop_target_visible(self.drop_btn.isChecked(), save=True)
+
+    def _on_drop_target_closed(self) -> None:
+        self._set_drop_target_visible(False, save=True)
+
+    def _on_drop_target_moved(self, x: int, y: int) -> None:
+        self.settings.drop_target_x = int(x)
+        self.settings.drop_target_y = int(y)
+        self.settings.save()
+
+    def _on_drop_target_opacity_changed(self, opacity: float) -> None:
+        self.settings.drop_target_opacity = float(opacity)
+        self.settings.save()
 
     def _toggle_speed_limiter(self) -> None:
         enabled = self.limiter_btn.isChecked()
@@ -764,6 +880,15 @@ class MainWindow(QMainWindow):
             if self.ext_banner.isVisible() and time.monotonic() >= self._banner_min_until:
                 self.ext_banner.hide()
         self.footer_stats_lbl.setText("   •   ".join(parts))
+        if self.drop_target.isVisible():
+            avg_prog = 0.0
+            if active > 0:
+                active_recs = [
+                    r for r in self.manager.all_records() if r.status in ("Downloading", "Merging")
+                ]
+                if active_recs:
+                    avg_prog = sum(max(0.0, min(100.0, float(r.percent))) for r in active_recs) / len(active_recs)
+            self.drop_target.set_live_stats(active, spd, avg_prog)
 
     # ---------------------- Dialog Launchers & Actions ---------------------- #
     def _open_add_dialog(
@@ -776,8 +901,10 @@ class MainWindow(QMainWindow):
         initial_size: int = 0,
         initial_mime: str = "",
         independent_if_hidden: bool = False,
+        bring_to_front: bool = False,
     ) -> None:
-        dlg_parent = None if (independent_if_hidden and not self.isVisible()) else self
+        main_hidden = (not self.isVisible()) or self.isMinimized()
+        dlg_parent = None if (independent_if_hidden and main_hidden) else self
         # Dedicated YouTube / Streaming Media Dialog when a media URL is supplied
         if initial_url and is_media_site_url(initial_url):
             mdlg = YouTubeMediaDialog(
@@ -789,6 +916,8 @@ class MainWindow(QMainWindow):
             if dlg_parent is None:
                 mdlg.setWindowIcon(self._app_icon)
                 mdlg.setWindowFlag(Qt.WindowType.Window, True)
+            if bring_to_front or dlg_parent is None:
+                QTimer.singleShot(0, lambda d=mdlg: self._bring_window_to_front(d))
             if mdlg.exec() == YouTubeMediaDialog.DialogCode.Accepted:
                 self.manager.add_download(**mdlg.get_result())
             return
@@ -807,6 +936,8 @@ class MainWindow(QMainWindow):
         if dlg_parent is None:
             dlg.setWindowIcon(self._app_icon)
             dlg.setWindowFlag(Qt.WindowType.Window, True)
+        if bring_to_front or dlg_parent is None:
+            QTimer.singleShot(0, lambda d=dlg: self._bring_window_to_front(d))
         if dlg.exec() == AddDownloadDialog.DialogCode.Accepted:
             data = dlg.get_result()
             # If user pasted a YouTube/streaming link inside the empty Add URL box, open YouTubeMediaDialog!
@@ -817,13 +948,31 @@ class MainWindow(QMainWindow):
                     source_browser=source_browser,
                     parent=dlg_parent,
                 )
+                if dlg_parent is None:
+                    mdlg.setWindowIcon(self._app_icon)
+                    mdlg.setWindowFlag(Qt.WindowType.Window, True)
+                if bring_to_front or dlg_parent is None:
+                    QTimer.singleShot(0, lambda d=mdlg: self._bring_window_to_front(d))
                 if mdlg.exec() == YouTubeMediaDialog.DialogCode.Accepted:
                     self.manager.add_download(**mdlg.get_result())
                 return
             self.manager.add_download(**data)
 
-    def _open_batch_dialog(self) -> None:
-        dlg = BatchDownloadDialog(self.settings, self)
+    def _open_batch_dialog(
+        self,
+        initial_urls: list[str] | None = None,
+        independent_if_hidden: bool = False,
+        bring_to_front: bool = False,
+    ) -> None:
+        urls_prefill = initial_urls if isinstance(initial_urls, list) else None
+        main_hidden = (not self.isVisible()) or self.isMinimized()
+        dlg_parent = None if (independent_if_hidden and main_hidden) else self
+        dlg = BatchDownloadDialog(self.settings, parent=dlg_parent, initial_urls=urls_prefill)
+        if dlg_parent is None:
+            dlg.setWindowIcon(self._app_icon)
+            dlg.setWindowFlag(Qt.WindowType.Window, True)
+        if bring_to_front or dlg_parent is None:
+            QTimer.singleShot(0, lambda d=dlg: self._bring_window_to_front(d))
         if dlg.exec() == BatchDownloadDialog.DialogCode.Accepted:
             batch = dlg.get_batch()
             override_cat = batch.get("category", "")
@@ -895,11 +1044,7 @@ class MainWindow(QMainWindow):
         if dlg.exec() == SettingsDialog.DialogCode.Accepted:
             self.manager.apply_settings()
             self.limiter_btn.setChecked(self.settings.speed_limiter_enabled)
-            self.drop_btn.setChecked(self.settings.show_drop_target)
-            if self.settings.show_drop_target:
-                self.drop_target.show()
-            else:
-                self.drop_target.hide()
+            self._set_drop_target_visible(self.settings.show_drop_target, save=False)
             self._apply_theme()
 
     def _resume_selected(self) -> None:

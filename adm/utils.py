@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from adm.config import CATEGORY_EXTENSIONS
@@ -232,6 +234,176 @@ def expand_batch_urls(text: str) -> list[str]:
         if is_valid_url(line) and line not in seen:
             seen.add(line)
             results.append(line)
+    return results
+
+
+_URL_EXTRACT_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+_HTML_ANCHOR_HREF_RE = re.compile(r"<a\b[^>]*?\bhref\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+_HTML_MEDIA_SRC_RE = re.compile(
+    r"<(?:video|audio|source|img)\b[^>]*?\bsrc\s*=\s*[\"']([^\"']+)[\"']",
+    re.IGNORECASE,
+)
+
+
+def _clean_extracted_url(raw: str) -> str:
+    """Clean trailing punctuation/wrappers often captured when dragging selected text."""
+    url = html.unescape((raw or "").strip())
+    if not url:
+        return ""
+    if url.lower().startswith("www."):
+        url = "https://" + url
+    while url and url[-1] in ".,;:!?'\"<>":
+        url = url[:-1]
+    while url.endswith(")") and url.count(")") > url.count("("):
+        url = url[:-1]
+    while url.endswith("]") and url.count("]") > url.count("["):
+        url = url[:-1]
+    return url
+
+
+def extract_urls_from_text(text: str) -> list[str]:
+    """Extract all valid HTTP/HTTPS URLs from arbitrary plain text (preserving order)."""
+    if not text:
+        return []
+    results: list[str] = []
+    seen: set[str] = set()
+
+    for m in _URL_EXTRACT_RE.finditer(text):
+        cleaned = _clean_extracted_url(m.group(0))
+        if is_valid_url(cleaned) and cleaned not in seen:
+            seen.add(cleaned)
+            results.append(cleaned)
+
+    # Also support bare www.domain.tld/... lines
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.lower().startswith("www."):
+            token = line.split()[0]
+            cleaned = _clean_extracted_url(token)
+            if is_valid_url(cleaned) and cleaned not in seen:
+                seen.add(cleaned)
+                results.append(cleaned)
+
+    return results
+
+
+def extract_urls_from_html(html_text: str) -> list[str]:
+    """Extract HTTP/HTTPS URLs from HTML drag payloads (anchors prioritized over embedded media)."""
+    if not html_text:
+        return []
+    results: list[str] = []
+    seen: set[str] = set()
+
+    for pattern in (_HTML_ANCHOR_HREF_RE, _HTML_MEDIA_SRC_RE):
+        for m in pattern.finditer(html_text):
+            cleaned = _clean_extracted_url(m.group(1))
+            if is_valid_url(cleaned) and cleaned not in seen:
+                seen.add(cleaned)
+                results.append(cleaned)
+        if results:
+            return results
+    return results
+
+
+def extract_urls_from_local_file(path: Path) -> list[str]:
+    """Extract URLs from a dropped Windows .url shortcut, .webloc, or .txt URL list."""
+    try:
+        if not path.is_file():
+            return []
+        suffix = path.suffix.lower()
+        if suffix not in (".url", ".txt", ".lst", ".urls", ".webloc"):
+            return []
+        if path.stat().st_size > 512 * 1024:
+            return []
+        raw_bytes = path.read_bytes()
+    except OSError:
+        return []
+
+    text = ""
+    for enc in ("utf-8-sig", "utf-16", "latin-1"):
+        try:
+            text = raw_bytes.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+
+    if not text:
+        return []
+
+    if suffix == ".url":
+        urls: list[str] = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.lower().startswith("url="):
+                candidate = _clean_extracted_url(stripped[4:])
+                if is_valid_url(candidate) and candidate not in urls:
+                    urls.append(candidate)
+        return urls
+
+    return extract_urls_from_text(text)
+
+
+def extract_urls_from_mime_data(mime_data: Any) -> list[str]:
+    """Extract all downloadable HTTP/HTTPS URLs from a Qt QMimeData drag/clipboard payload."""
+    if mime_data is None:
+        return []
+
+    results: list[str] = []
+    seen: set[str] = set()
+
+    def _add(url: str) -> None:
+        cleaned = _clean_extracted_url(url)
+        if is_valid_url(cleaned) and cleaned not in seen:
+            seen.add(cleaned)
+            results.append(cleaned)
+
+    # 1. Standard Qt URL list (links from browsers & dropped local .url/.txt files)
+    if mime_data.hasUrls():
+        for qurl in mime_data.urls():
+            if qurl.isLocalFile():
+                for u in extract_urls_from_local_file(Path(qurl.toLocalFile())):
+                    _add(u)
+            else:
+                _add(qurl.toString())
+
+    # 2. Firefox / Chromium text/x-moz-url ("url\ntitle" UTF-16LE pairs)
+    if not results and mime_data.hasFormat("text/x-moz-url"):
+        raw = bytes(mime_data.data("text/x-moz-url"))
+        decoded = ""
+        for enc in ("utf-16-le", "utf-8", "latin-1"):
+            try:
+                decoded = raw.decode(enc).replace("\x00", "")
+                if "http" in decoded.lower():
+                    break
+            except UnicodeDecodeError:
+                continue
+        lines = [ln.strip() for ln in decoded.splitlines() if ln.strip()]
+        for ln in lines[0::2]:
+            _add(ln)
+
+    # 3. Windows native UniformResourceLocatorW / UniformResourceLocator
+    if not results:
+        for fmt, enc in (("UniformResourceLocatorW", "utf-16-le"), ("UniformResourceLocator", "latin-1")):
+            if mime_data.hasFormat(fmt):
+                raw = bytes(mime_data.data(fmt))
+                try:
+                    decoded = raw.decode(enc, errors="ignore").split("\x00", 1)[0].strip()
+                    _add(decoded)
+                except Exception:
+                    pass
+                if results:
+                    break
+
+    # 4. HTML drag payload (e.g. dragging an embedded link, thumbnail, or image)
+    if not results and mime_data.hasHtml():
+        for u in extract_urls_from_html(mime_data.html()):
+            _add(u)
+
+    # 5. Plain text payload (single URL, multi-line URLs, or selected text containing URLs)
+    if not results and mime_data.hasText():
+        for u in extract_urls_from_text(mime_data.text()):
+            _add(u)
+
     return results
 
 
