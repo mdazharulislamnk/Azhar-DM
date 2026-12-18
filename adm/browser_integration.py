@@ -17,6 +17,44 @@ from adm.config import BRIDGE_HOST, BRIDGE_PORT, get_app_data_dir
 NATIVE_HOST_NAME = "com.azhar.dm"
 FIREFOX_ADDON_ID = "azhar-dm@azhar.tools"
 
+# Official Store Extension IDs & Store Listing URLs (keep empty until published).
+# After uploading extension-packages\AzharDM-Microsoft-Edge-Extension.zip to Microsoft Edge
+# Add-ons Store (or Chrome Web Store / Firefox AMO), paste your 32-char Store ID below and in
+# installer\AzharDM.iss. Both Online Store AND Offline Load Unpacked modes will work simultaneously!
+EDGE_STORE_EXT_ID = "plkfkbdjadacdeaknfcbocopkimcfhci"
+CHROME_STORE_EXT_ID = ""
+OPERA_STORE_EXT_ID = ""
+
+OFFICIAL_STORE_URLS: dict[str, str] = {
+    "edge": "https://microsoftedge.microsoft.com/addons/detail/plkfkbdjadacdeaknfcbocopkimcfhci",
+    "chrome": "",   # e.g. "https://chromewebstore.google.com/detail/<CHROME_STORE_EXT_ID>"
+    "firefox": "",  # e.g. "https://addons.mozilla.org/firefox/addon/azhar-download-manager/"
+    "brave": "",    # Uses Chrome Web Store listing
+    "opera": "",    # e.g. "https://addons.opera.com/extensions/details/<slug>/"
+}
+
+
+def get_official_store_ids() -> list[str]:
+    """Return all configured 32-character official Chromium Store Extension IDs."""
+    return [
+        eid.strip()
+        for eid in (EDGE_STORE_EXT_ID, CHROME_STORE_EXT_ID, OPERA_STORE_EXT_ID)
+        if eid and len(eid.strip()) == 32
+    ]
+
+
+def get_official_store_url(browser: str) -> str:
+    """Return the configured official extension store URL for the given browser, if published."""
+    key = (browser or "edge").strip().lower()
+    url = OFFICIAL_STORE_URLS.get(key, "").strip()
+    if url:
+        return url
+    if key == "edge" and len(EDGE_STORE_EXT_ID.strip()) == 32:
+        return f"https://microsoftedge.microsoft.com/addons/detail/{EDGE_STORE_EXT_ID.strip()}"
+    if key in ("chrome", "brave") and len(CHROME_STORE_EXT_ID.strip()) == 32:
+        return f"https://chromewebstore.google.com/detail/{CHROME_STORE_EXT_ID.strip()}"
+    return ""
+
 _BROWSER_EXES: dict[str, list[str]] = {
     "chrome": [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -134,8 +172,19 @@ def _write_native_manifests(launcher_path: Path, chrome_extension_ids: list[str]
         if eid and len(eid) == 32:
             origins.add(f"chrome-extension://{eid}/")
 
-    # Pre-whitelist standard All-Users install path + current app extension dir so native host works on click #1!
-    for candidate_dir in (Path(r"C:\Program Files\AzharDM\extension"), get_extension_dir("chrome")):
+    # Pre-whitelist official Store Extension IDs (Microsoft Edge Add-ons, Chrome Web Store, Opera)
+    for store_id in get_official_store_ids():
+        origins.add(f"chrome-extension://{store_id}/")
+
+    # Pre-whitelist standard All-Users, Per-User & current app offline unpacked extension paths!
+    candidate_dirs: list[Path | None] = [
+        Path(r"C:\Program Files\AzharDM\extension"),
+        get_extension_dir("chrome"),
+    ]
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        candidate_dirs.append(Path(local_app) / "Programs" / "AzharDM" / "extension")
+    for candidate_dir in candidate_dirs:
         if candidate_dir:
             origins.add(f"chrome-extension://{_compute_chromium_unpacked_id(candidate_dir)}/")
 
@@ -160,14 +209,16 @@ def _write_native_manifests(launcher_path: Path, chrome_extension_ids: list[str]
     firefox_path = host_dir / f"{NATIVE_HOST_NAME}.firefox.json"
     chromium_path.write_text(json.dumps(chromium_manifest, indent=2), encoding="utf-8")
     firefox_path.write_text(json.dumps(firefox_manifest, indent=2), encoding="utf-8")
-    return {"chrome": chromium_path, "edge": chromium_path, "firefox": firefox_path}
+    return {"chrome": chromium_path, "edge": chromium_path, "brave": chromium_path, "firefox": firefox_path}
 
 
 def is_native_host_registered(browser: str) -> bool:
     if sys.platform != "win32":
         return False
     import winreg
-    subkey = _HKCU_NATIVE_KEYS.get(browser.lower())
+    b_key = browser.lower()
+    # Opera & other Chromium browsers read Chrome's NativeMessagingHosts key on Windows
+    subkey = _HKCU_NATIVE_KEYS.get(b_key) or (_HKCU_NATIVE_KEYS["chrome"] if b_key == "opera" else None)
     if not subkey:
         return False
     try:
@@ -182,8 +233,8 @@ def register_native_hosts(
     browsers: list[str] | None = None,
     chrome_extension_ids: list[str] | None = None,
 ) -> dict[str, bool]:
-    """Register Native Messaging Host manifests in HKCU for Chrome, Edge, and Firefox (no admin required)."""
-    targets = browsers or ["chrome", "edge", "firefox"]
+    """Register Native Messaging Host manifests in HKCU for Chrome, Edge, Brave, and Firefox (no admin required)."""
+    targets = browsers or ["chrome", "edge", "firefox", "brave"]
     launcher = _create_native_host_launcher()
     manifests = _write_native_manifests(launcher, chrome_extension_ids)
     results: dict[str, bool] = {}
@@ -209,7 +260,7 @@ def register_native_hosts(
 
 def unregister_native_hosts(browsers: list[str] | None = None) -> dict[str, bool]:
     """Remove HKCU Native Messaging Host registry keys cleanly."""
-    targets = browsers or ["chrome", "edge", "firefox"]
+    targets = browsers or ["chrome", "edge", "firefox", "brave"]
     results: dict[str, bool] = {}
     if sys.platform != "win32":
         return {b: False for b in targets}
@@ -246,6 +297,23 @@ def open_browser_extensions_page(browser: str) -> bool:
         return False
     try:
         subprocess.Popen([str(exe), url])
+        return True
+    except Exception:
+        return False
+
+
+def open_official_store_page(browser: str) -> bool:
+    """Open the official browser extension store listing if configured."""
+    url = get_official_store_url(browser)
+    if not url:
+        return False
+    exe = find_browser_exe(browser)
+    try:
+        if exe:
+            subprocess.Popen([str(exe), url])
+        else:
+            import webbrowser
+            webbrowser.open(url)
         return True
     except Exception:
         return False

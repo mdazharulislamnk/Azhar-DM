@@ -28,6 +28,14 @@ function renderCategories(map) {
   });
 }
 
+function setEmptyHistoryMessage(text) {
+  histList.textContent = "";
+  const div = document.createElement("div");
+  div.style.color = "#94a3b8";
+  div.textContent = text;
+  histList.appendChild(div);
+}
+
 function refreshStatus() {
   pill.textContent = "Checking...";
   pill.className = "pill";
@@ -45,7 +53,7 @@ function refreshStatus() {
       const st = (resp && resp.state) || {};
       autoCatch.checked = st.interceptionEnabled !== false;
       renderCategories(st.interceptCategories || {});
-      histList.innerHTML = `<div style="color:#94a3b8;">Open Azhar Download Manager to sync history.</div>`;
+      setEmptyHistoryMessage("Open Azhar Download Manager to sync history.");
     }
   });
 }
@@ -54,18 +62,27 @@ function loadHistory() {
   api.runtime.sendMessage({ type: "ADM_HISTORY" }, (resp) => {
     const items = (resp && resp.items) || [];
     if (!items.length) {
-      histList.innerHTML = `<div style="color:#94a3b8;">No downloads yet.</div>`;
+      setEmptyHistoryMessage("No downloads yet.");
       return;
     }
-    histList.innerHTML = "";
+    histList.textContent = "";
     items.slice(0, 8).forEach((it) => {
       const row = document.createElement("div");
       row.className = "hist-item";
-      const stText = it.status === "Downloading" ? `${it.percent}%` : it.status;
-      row.innerHTML = `
-        <span class="hist-name" title="${it.filename}">${it.filename}</span>
-        <span class="hist-st">${stText}</span>
-      `;
+      const stText = it.status === "Downloading" ? `${it.percent}%` : String(it.status || "");
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "hist-name";
+      const fname = String(it.filename || "");
+      nameSpan.title = fname;
+      nameSpan.textContent = fname;
+
+      const stSpan = document.createElement("span");
+      stSpan.className = "hist-st";
+      stSpan.textContent = stText;
+
+      row.appendChild(nameSpan);
+      row.appendChild(stSpan);
       histList.appendChild(row);
     });
   });

@@ -8,11 +8,11 @@
 #define MyAppExeName "AzharDM.exe"
 #define BuildSource "..\release\AzharDM-Portable"
 
-; Optional: After publishing release\AzharDM-Chrome-Edge-Extension.zip to the
-; Microsoft Edge Add-ons Store (Free) or Chrome Web Store, paste the 32-char Store
-; Extension IDs below and re-run scripts\build.ps1. Edge/Chrome will then automatically
-; prompt every user to enable the extension on install (just like commercial IDM!).
-#define EdgeStoreExtId ""
+; Optional: After publishing extension-packages\AzharDM-Microsoft-Edge-Extension.zip
+; to Microsoft Edge Add-ons Store (Free) or Chrome Web Store, paste the 32-char Store
+; Extension IDs below (and in adm\browser_integration.py) and re-run scripts\build.ps1.
+; Both Online Store auto-prompt AND Offline Load Unpacked modes will work simultaneously!
+#define EdgeStoreExtId "plkfkbdjadacdeaknfcbocopkimcfhci"
 #define ChromeStoreExtId ""
 
 [Setup]
@@ -69,6 +69,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AzharDownloadManager"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.azhar.dm"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\AzharDM\native_host\com.azhar.dm.chromium.json"; Flags: uninsdeletekey; Tasks: nativehost
 Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.azhar.dm"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\AzharDM\native_host\com.azhar.dm.chromium.json"; Flags: uninsdeletekey; Tasks: nativehost
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.azhar.dm"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\AzharDM\native_host\com.azhar.dm.chromium.json"; Flags: uninsdeletekey; Tasks: nativehost
 Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\com.azhar.dm"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\AzharDM\native_host\com.azhar.dm.firefox.json"; Flags: uninsdeletekey; Tasks: nativehost
 #if EdgeStoreExtId != ""
 Root: HKCU; Subkey: "Software\Microsoft\Edge\Extensions\{#EdgeStoreExtId}"; ValueType: string; ValueName: "update_url"; ValueData: "https://edge.microsoft.com/extensionwebstorebase/v1/crx"; Flags: uninsdeletekey; Tasks: nativehost
@@ -112,7 +113,7 @@ end;
 
 procedure WriteNativeHostFiles();
 var
-  HostDir, BatPath, ChromiumJson, FirefoxJson, EscBat: String;
+  HostDir, BatPath, ChromiumJson, FirefoxJson, EscBat, AllowedOrigins: String;
 begin
   HostDir := ExpandConstant('{userappdata}\AzharDM\native_host');
   ForceDirectories(HostDir);
@@ -122,12 +123,21 @@ begin
   EscBat := BatPath;
   StringChangeEx(EscBat, '\', '\\', True);
 
+  // Whitelist Offline Load Unpacked ID (C:\Program Files\AzharDM\extension) AND any Official Store IDs
+  AllowedOrigins := '"chrome-extension://fplaogomcjnplfaophmbdpjjifbcpcoc/"';
+#if EdgeStoreExtId != ""
+  AllowedOrigins := AllowedOrigins + ', "chrome-extension://{#EdgeStoreExtId}/"';
+#endif
+#if ChromeStoreExtId != ""
+  AllowedOrigins := AllowedOrigins + ', "chrome-extension://{#ChromeStoreExtId}/"';
+#endif
+
   ChromiumJson := '{' + #13#10 +
     '  "name": "com.azhar.dm",' + #13#10 +
     '  "description": "Azhar Download Manager Native Messaging Host",' + #13#10 +
     '  "path": "' + EscBat + '",' + #13#10 +
     '  "type": "stdio",' + #13#10 +
-    '  "allowed_origins": ["chrome-extension://fplaogomcjnplfaophmbdpjjifbcpcoc/"]' + #13#10 +
+    '  "allowed_origins": [' + AllowedOrigins + ']' + #13#10 +
     '}';
   FirefoxJson := '{' + #13#10 +
     '  "name": "com.azhar.dm",' + #13#10 +

@@ -22,9 +22,13 @@ dist/
 *.manifest
 *.log
 
-# Compiled releases & installers (distribute via GitHub Releases)
+# Compiled releases & installers (distribute large .exe via GitHub Releases)
+# Note: Store-ready & offline browser extension ZIP packs live in extension-packages/
+# and are intentionally tracked in Git!
 release/
 Output/
+!extension-packages/
+!extension-packages/**
 
 # Large third-party binaries (ffmpeg.exe exceeds GitHub's 100 MB limit).
 # Run scripts/fetch-binaries.ps1 after cloning to populate bin/.

@@ -40,8 +40,9 @@ A full **IDM-style Windows Download Manager** with **multi-connection dynamic se
   - **SQLite-backed Pause & Resume** across app closures, crashes, and PC restarts with **ETag / Last-Modified remote file consistency verification**, **disk-space pre-checks**, and **expired URL (HTTP 403/410) detection + URL refresh** in Properties.
   - Automatic fallback to single-stream download when servers do not support `Accept-Ranges: bytes`.
   - Auto-retry on transient network drops and token-bucket **Speed Limiter** (global & per-download in KB/s).
-- **Complete Browser Integration — Chrome, Edge, Brave, Opera & Firefox (`extension/`, `extension-firefox/`, `adm/browser_integration.py`)**
-  - Dedicated **Manifest V3** extension (`v1.2.1`) for Google Chrome / Microsoft Edge / Brave / Opera and **Gecko** extension for Mozilla Firefox (`azhar-dm@azhar.tools`).
+- **Complete Browser Integration — Chrome, Edge, Brave, Opera & Firefox (`extension/`, `extension-firefox/`, `extension-packages/`, `adm/browser_integration.py`)**
+  - Dedicated **Manifest V3** extension (`v1.2.3`) for Microsoft Edge / Google Chrome / Brave / Opera / Vivaldi and **Gecko** extension for Mozilla Firefox (`azhar-dm@azhar.tools`).
+  - Supports **BOTH Official Online Store AND Offline Load Unpacked installations simultaneously**, with store-ready POSIX-compliant ZIP packs kept in `extension-packages/` and rebuilt automatically on every build.
   - Automatic **Native Messaging Host (`com.azhar.dm`)** registration + local HTTP bridge (`127.0.0.1:45789`) with auto-reconnection and live per-browser **Connected / Disconnected** status tracking.
   - Universal **click-to-download interception** (including direct links, installers, archives, PDFs, and GitHub raw files — cancels the browser's duplicate copy once Azhar DM confirms ownership), passing filename, file size, MIME type, HTTP headers, `Referer`, and permitted session cookies.
   - **Synchronized download history** and global/per-category interception toggles right inside the browser extension popup.
@@ -138,12 +139,22 @@ A full **IDM-style Windows Download Manager** with **multi-connection dynamic se
 4. Click any downloadable file link (`.zip`, `.exe`, `.pdf`, `.mp4`, GitHub raw files, etc.) — **Azhar Download Manager** will automatically intercept it, cancel the browser's duplicate download, and open the real-time IDM segmented progress window.
 5. Keep **Azhar Download Manager** running (closing the window minimizes it safely to the **System Tray** so interception stays active; reopening the app brings back your single existing window).
 
-### Optional: Publishing Extensions to Official Stores (For Automatic IDM-Style Popups on Any PC)
-Store-ready ZIP packages are included in `release\`:
-- **`release\AzharDM-Chrome-Edge-Extension.zip`** — upload to **Microsoft Edge Add-ons Store (Free / \$0)** or **Chrome Web Store (\$5 one-time)**.
-- **`release\AzharDM-Firefox-Extension.zip`** — upload to **Firefox Add-ons / AMO (Free / \$0)**.
+### Publishing Extensions to Official Stores (Keep Both Online Store & Offline Unpacked!)
+Store-ready, POSIX-compliant ZIP packages (validated for Edge Partner Center, Chrome Web Store, Firefox AMO, and Opera Add-ons) are kept directly in **`extension-packages/`** (and mirrored into `release\`):
 
-Once published, browsers assign an official Store Extension ID that can be added to `installer\AzharDM.iss` so end users receive an automatic browser prompt to enable the extension on install.
+| Browser | Official Store / Offline ZIP Pack | Offline Unpacked Folder |
+|---|---|---|
+| **Microsoft Edge** | `extension-packages\AzharDM-Microsoft-Edge-Extension.zip` (Free / \$0) | `extension\` |
+| **Google Chrome** | `extension-packages\AzharDM-Google-Chrome-Extension.zip` (\$5 one-time) | `extension\` |
+| **Mozilla Firefox** | `extension-packages\AzharDM-Mozilla-Firefox-Extension.zip` (Free / \$0) | `extension-firefox\` |
+| **Brave Browser** | `extension-packages\AzharDM-Brave-Extension.zip` | `extension\` |
+| **Opera Browser** | `extension-packages\AzharDM-Opera-Extension.zip` | `extension\` |
+| **Vivaldi / Arc / Other Chromium** | `extension-packages\AzharDM-Other-Chromium-Extension.zip` | `extension\` |
+
+A 300×300 store listing icon and exact-size promotional/screenshot assets are provided in **`extension-packages\store-assets\`**. See [`extension-packages/README.md`](extension-packages/README.md) for the Microsoft Edge Add-ons Store guide.
+
+- **Official Microsoft Edge Store Extension ID (configured):** `plkfkbdjadacdeaknfcbocopkimcfhci` (`https://microsoftedge.microsoft.com/addons/detail/plkfkbdjadacdeaknfcbocopkimcfhci`)
+- Wired into **`adm\browser_integration.py`** (`EDGE_STORE_EXT_ID`) and **`installer\AzharDM.iss`** (`#define EdgeStoreExtId`), so both **Online Edge Store automatic prompts** and **Offline Load Unpacked** stay active side by side!
 
 ---
 
@@ -244,14 +255,15 @@ Azhar-DM/
 │   ├── widgets.py           # Azhar breathing badge, IDM segmented bar, table delegate, drop target
 │   ├── dialogs.py           # File Info, Segmented Progress, Complete, Batch, Scheduler, Options
 │   └── main_window.py       # Full IDM main window, category tree, tray icon & clipboard monitor
-├── extension/               # Chrome / Edge / Brave / Opera Manifest V3 extension (v1.2.1)
-├── extension-firefox/       # Mozilla Firefox extension (azhar-dm@azhar.tools, v1.2.1)
+├── extension/               # Chrome / Edge / Brave / Opera / Vivaldi MV3 unpacked extension (v1.2.3)
+├── extension-firefox/       # Mozilla Firefox unpacked extension (azhar-dm@azhar.tools, v1.2.3)
+├── extension-packages/      # Store-ready & offline ZIP packs for Edge, Chrome, Firefox, Brave, Opera & Other Chromium + 300x300 store logo
 ├── Extension Integration Guide/ # Printable multi-browser PDF integration guide
 ├── assets/                  # azhar.ico & logo.png
 ├── bin/                     # yt-dlp.exe, ffmpeg.exe, qjs.exe (fetched via script)
 ├── docs/                    # Real app screenshots
 ├── installer/               # AzharDM.iss & version_info.txt
-├── scripts/                 # build.ps1, fetch-binaries.ps1 & generate_browser_guide_pdf.py
+├── scripts/                 # build.ps1, package_extensions.py, fetch-binaries.ps1 & generate_browser_guide_pdf.py
 ├── tests/                   # Automated test suite
 ├── main.py
 ├── AzharDM.spec

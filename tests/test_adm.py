@@ -484,5 +484,45 @@ class TestQtUIAndBridgeAPI(unittest.TestCase):
                 app.processEvents()
 
 
+class TestExtensionPackagesAndStoreCompliance(unittest.TestCase):
+    def test_all_browser_extension_zips_are_store_ready(self) -> None:
+        import zipfile
+        from scripts.package_extensions import BROWSER_PACKAGES, PACKAGES_DIR, package_all
+
+        package_all()
+        for zip_name, _src_dir, _label in BROWSER_PACKAGES:
+            zp = PACKAGES_DIR / zip_name
+            self.assertTrue(zp.is_file(), f"Missing extension zip: {zp}")
+            with zipfile.ZipFile(zp, "r") as zf:
+                names = zf.namelist()
+                self.assertIn("manifest.json", names, f"{zip_name}: manifest.json must be at archive root")
+                self.assertFalse(any("\\" in n for n in names), f"{zip_name}: must use POSIX '/' paths")
+                self.assertIsNone(zf.testzip())
+                manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+                self.assertLessEqual(
+                    len(manifest["description"]),
+                    132,
+                    f"{zip_name}: description exceeds Edge/Chrome 132-char store limit",
+                )
+                for icon_path in manifest["icons"].values():
+                    self.assertIn(icon_path, names, f"{zip_name}: missing icon {icon_path}")
+
+    def test_native_host_whitelists_both_online_store_and_offline_unpacked(self) -> None:
+        from unittest.mock import patch
+        import adm.browser_integration as bi
+
+        self.assertEqual(bi.EDGE_STORE_EXT_ID, "plkfkbdjadacdeaknfcbocopkimcfhci")
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(bi, "get_native_host_dir", return_value=Path(td)):
+                launcher = bi._create_native_host_launcher()
+                manifests = bi._write_native_manifests(launcher)
+                self.assertIn("brave", manifests)
+                chromium_data = json.loads(manifests["chrome"].read_text(encoding="utf-8"))
+                origins = chromium_data["allowed_origins"]
+                # Both the official Microsoft Edge Store Extension ID AND the standard Offline Unpacked ID must be present
+                self.assertIn(f"chrome-extension://{bi.EDGE_STORE_EXT_ID}/", origins)
+                self.assertIn("chrome-extension://fplaogomcjnplfaophmbdpjjifbcpcoc/", origins)
+
+
 if __name__ == "__main__":
     unittest.main()

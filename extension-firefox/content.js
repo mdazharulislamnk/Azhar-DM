@@ -416,86 +416,113 @@
       renderList();
     }
 
+    function setListNotice(text, color, pad = "14px", align = "left") {
+      listEl.textContent = "";
+      const box = document.createElement("div");
+      Object.assign(box.style, { padding: pad, color, textAlign: align });
+      box.textContent = text;
+      listEl.appendChild(box);
+    }
+
+    function createOptionRow(titleText, subtitleText, btnBg, btnColor, onClick) {
+      const row = document.createElement("div");
+      Object.assign(row.style, {
+        display: "flex", justifyContent: "space-between", alignItems: "center",
+        padding: "8px 10px", marginBottom: "6px", background: "#162036",
+        border: "1px solid #26344f", borderRadius: "8px"
+      });
+
+      const info = document.createElement("div");
+      const titleDiv = document.createElement("div");
+      Object.assign(titleDiv.style, { fontWeight: "700", color: "#f8fafc" });
+      titleDiv.textContent = String(titleText || "");
+
+      const subDiv = document.createElement("div");
+      Object.assign(subDiv.style, { fontSize: "11px", color: "#94a3b8" });
+      subDiv.textContent = String(subtitleText || "");
+
+      info.appendChild(titleDiv);
+      info.appendChild(subDiv);
+
+      const dlBtn = document.createElement("button");
+      Object.assign(dlBtn.style, {
+        background: btnBg, color: btnColor, border: "none", borderRadius: "6px",
+        padding: "5px 11px", fontWeight: "700", fontSize: "11px", cursor: "pointer"
+      });
+      dlBtn.textContent = "↓ Download";
+      dlBtn.addEventListener("click", onClick);
+
+      row.appendChild(info);
+      row.appendChild(dlBtn);
+      return row;
+    }
+
     function renderList() {
       if (!cachedProbe) {
-        listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;">Fetching real available qualities from Azhar DM...</div>`;
+        setListNotice("Fetching real available qualities from Azhar DM...", "#94a3b8", "18px", "center");
         return;
       }
       if (!cachedProbe.ok) {
-        listEl.innerHTML = `<div style="padding:14px;color:#f87171;">${cachedProbe.error || "Please open Azhar Download Manager to inspect formats."}</div>`;
+        setListNotice(cachedProbe.error || "Please open Azhar Download Manager to inspect formats.", "#f87171");
         return;
       }
       metaEl.textContent = `${cachedProbe.title} ${cachedProbe.duration_sec ? "• " + fmtDur(cachedProbe.duration_sec) : ""}`;
-      listEl.innerHTML = "";
+      listEl.textContent = "";
 
       if (activeTab === "video") {
         const opts = cachedProbe.video_options || [];
         if (!opts.length) {
-          listEl.innerHTML = `<div style="padding:14px;color:#94a3b8;">No downloadable video streams found.</div>`;
+          setListNotice("No downloadable video streams found.", "#94a3b8");
           return;
         }
         opts.forEach((opt) => {
-          const row = document.createElement("div");
-          Object.assign(row.style, {
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-            padding: "8px 10px", marginBottom: "6px", background: "#162036",
-            border: "1px solid #26344f", borderRadius: "8px"
-          });
-          row.innerHTML = `
-            <div>
-              <div style="font-weight:700;color:#f8fafc;">${opt.label}</div>
-              <div style="font-size:11px;color:#94a3b8;">MP4 • ~${fmtBytes(opt.estimated_bytes)}</div>
-            </div>
-            <button style="background:#38bdf8;color:#06101f;border:none;border-radius:6px;padding:5px 11px;font-weight:700;font-size:11px;cursor:pointer;">↓ Download</button>
-          `;
-          row.querySelector("button").addEventListener("click", () => {
-            statusEl.textContent = `Starting ${opt.label}...`;
-            api.runtime.sendMessage({
-              type: "ADM_SEND_URL",
-              url: currentMediaUrl,
-              filename: cachedProbe.title,
-              fileSize: opt.estimated_bytes || 0,
-              directMedia: true,
-              isAudio: false,
-              qualityLabel: opt.label,
-              formatSelector: opt.format_selector
-            }, (r) => {
-              statusEl.textContent = r && r.ok ? `✓ Sent ${opt.label} to Azhar DM!` : "Open Azhar DM first";
-            });
-          });
+          const row = createOptionRow(
+            opt.label,
+            `MP4 • ~${fmtBytes(opt.estimated_bytes)}`,
+            "#38bdf8",
+            "#06101f",
+            () => {
+              statusEl.textContent = `Starting ${opt.label}...`;
+              api.runtime.sendMessage({
+                type: "ADM_SEND_URL",
+                url: currentMediaUrl,
+                filename: cachedProbe.title,
+                fileSize: opt.estimated_bytes || 0,
+                directMedia: true,
+                isAudio: false,
+                qualityLabel: opt.label,
+                formatSelector: opt.format_selector
+              }, (r) => {
+                statusEl.textContent = r && r.ok ? `✓ Sent ${opt.label} to Azhar DM!` : "Open Azhar DM first";
+              });
+            }
+          );
           listEl.appendChild(row);
         });
       } else {
         const aopts = cachedProbe.audio_options || [];
         aopts.forEach((opt) => {
-          const row = document.createElement("div");
-          Object.assign(row.style, {
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-            padding: "8px 10px", marginBottom: "6px", background: "#162036",
-            border: "1px solid #26344f", borderRadius: "8px"
-          });
-          row.innerHTML = `
-            <div>
-              <div style="font-weight:700;color:#f8fafc;">${opt.label}</div>
-              <div style="font-size:11px;color:#94a3b8;">Audio Folder • ~${fmtBytes(opt.estimated_bytes)}</div>
-            </div>
-            <button style="background:#22c55e;color:#052e16;border:none;border-radius:6px;padding:5px 11px;font-weight:700;font-size:11px;cursor:pointer;">↓ Download</button>
-          `;
-          row.querySelector("button").addEventListener("click", () => {
-            statusEl.textContent = `Starting ${opt.format_name}...`;
-            api.runtime.sendMessage({
-              type: "ADM_SEND_URL",
-              url: currentMediaUrl,
-              filename: cachedProbe.title,
-              fileSize: opt.estimated_bytes || 0,
-              directMedia: true,
-              isAudio: true,
-              audioFormat: opt.format_name,
-              audioBitrate: opt.bitrate === "Original" || opt.bitrate === "Lossless" ? "192k" : opt.bitrate
-            }, (r) => {
-              statusEl.textContent = r && r.ok ? `✓ Sent ${opt.format_name} to Azhar DM!` : "Open Azhar DM first";
-            });
-          });
+          const row = createOptionRow(
+            opt.label,
+            `Audio Folder • ~${fmtBytes(opt.estimated_bytes)}`,
+            "#22c55e",
+            "#052e16",
+            () => {
+              statusEl.textContent = `Starting ${opt.format_name}...`;
+              api.runtime.sendMessage({
+                type: "ADM_SEND_URL",
+                url: currentMediaUrl,
+                filename: cachedProbe.title,
+                fileSize: opt.estimated_bytes || 0,
+                directMedia: true,
+                isAudio: true,
+                audioFormat: opt.format_name,
+                audioBitrate: opt.bitrate === "Original" || opt.bitrate === "Lossless" ? "192k" : opt.bitrate
+              }, (r) => {
+                statusEl.textContent = r && r.ok ? `✓ Sent ${opt.format_name} to Azhar DM!` : "Open Azhar DM first";
+              });
+            }
+          );
           listEl.appendChild(row);
         });
       }

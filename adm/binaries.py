@@ -52,6 +52,19 @@ def get_extension_dir(browser: str = "chrome") -> Path | None:
     return None
 
 
+def get_extension_packages_dir() -> Path | None:
+    """Return the bundled extension-packages/ directory containing store & offline ZIP packs."""
+    root = get_app_root()
+    mp = get_meipass_dir()
+    candidates = [root / "extension-packages", root / "_internal" / "extension-packages"]
+    if mp:
+        candidates.append(mp / "extension-packages")
+    for c in candidates:
+        if c.is_dir():
+            return c
+    return None
+
+
 def get_browser_guide_pdf() -> Path | None:
     root = get_app_root()
     mp = get_meipass_dir()

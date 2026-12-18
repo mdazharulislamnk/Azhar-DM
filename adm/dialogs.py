@@ -35,10 +35,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from adm.binaries import get_asset_path, get_browser_guide_pdf, get_extension_dir, get_yt_dlp_version, update_yt_dlp
+from adm.binaries import (
+    get_asset_path,
+    get_browser_guide_pdf,
+    get_extension_dir,
+    get_extension_packages_dir,
+    get_yt_dlp_version,
+    update_yt_dlp,
+)
 from adm.browser_integration import (
     detect_installed_browsers,
+    get_official_store_url,
     open_browser_extensions_page,
+    open_official_store_page,
     register_native_hosts,
     test_bridge_connection,
     unregister_native_hosts,
@@ -1323,6 +1332,17 @@ class SettingsDialog(QDialog):
             br_btns2.addWidget(b)
         b_lay.addLayout(br_btns2)
 
+        br_btns3 = QHBoxLayout()
+        btn_open_zips = QPushButton("Open Extension ZIP Packs Folder")
+        btn_open_zips.clicked.connect(self._open_ext_packages_folder)
+
+        btn_open_store = QPushButton("Install from Official Browser Store (Online)")
+        btn_open_store.clicked.connect(self._open_selected_store_page)
+
+        br_btns3.addWidget(btn_open_zips)
+        br_btns3.addWidget(btn_open_store)
+        b_lay.addLayout(br_btns3)
+
         guide_row = QHBoxLayout()
         guide_lbl = QLabel(f"Extension Integration Guide folder:  {self.settings.get_extension_guide_dir()}")
         guide_lbl.setObjectName("MutedLabel")
@@ -1460,19 +1480,20 @@ class SettingsDialog(QDialog):
 
     def _enable_browser_integration(self) -> None:
         self.intercept_global_chk.setChecked(True)
-        res = register_native_hosts(["chrome", "edge", "firefox"])
+        res = register_native_hosts(["chrome", "edge", "firefox", "brave"])
         self._refresh_browser_table()
         ok_list = [k.capitalize() for k, v in res.items() if v]
         QMessageBox.information(
             self,
             "Browser Integration Enabled",
             f"Native Messaging Host registered for: {', '.join(ok_list)}.\n\n"
-            "Now load the extension folder in Chrome/Edge (chrome://extensions) or Firefox (about:debugging).",
+            "Both Official Store AND Offline Load Unpacked installations are supported.\n"
+            "Load the extension folder in Edge/Chrome/Brave/Opera or Firefox (about:debugging).",
         )
 
     def _disable_browser_integration(self) -> None:
         self.intercept_global_chk.setChecked(False)
-        unregister_native_hosts(["chrome", "edge", "firefox"])
+        unregister_native_hosts(["chrome", "edge", "firefox", "brave"])
         self._refresh_browser_table()
         QMessageBox.information(
             self,
@@ -1517,6 +1538,29 @@ class SettingsDialog(QDialog):
             open_folder(d)
         else:
             QMessageBox.warning(self, "Folder Missing", f"Extension folder for {browser} was not found.")
+
+    def _open_ext_packages_folder(self) -> None:
+        d = get_extension_packages_dir()
+        if d:
+            open_folder(d)
+        else:
+            QMessageBox.warning(self, "Folder Missing", "extension-packages folder was not found.")
+
+    def _open_selected_store_page(self) -> None:
+        row = self.br_table.currentRow()
+        key = self.br_table.item(row, 0).data(Qt.ItemDataRole.UserRole) if row >= 0 else "edge"
+        if get_official_store_url(key):
+            open_official_store_page(key)
+            return
+        d = get_extension_packages_dir()
+        pkg_hint = str(d) if d else "extension-packages\\"
+        QMessageBox.information(
+            self,
+            "Official Store Extension",
+            f"No published {key.capitalize()} Store URL is configured yet.\n\n"
+            f"Store-ready ZIP packs are bundled in:\n{pkg_hint}\n\n"
+            "You can also install immediately offline using 'Copy Extension Path' + 'Open Selected Browser Extensions Page' -> Load unpacked.",
+        )
 
     def _open_selected_browser_page(self) -> None:
         row = self.br_table.currentRow()

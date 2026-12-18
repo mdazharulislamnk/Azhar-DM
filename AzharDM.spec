@@ -27,6 +27,7 @@ a = Analysis(
         ("assets/logo.png", "assets"),
         ("extension", "extension"),
         ("extension-firefox", "extension-firefox"),
+        ("extension-packages", "extension-packages"),
         ("Extension Integration Guide/AzharDM-Browser-Integration-Guide.pdf", "Extension Integration Guide"),
         ("docs/AzharDM-Browser-Integration-Guide.pdf", "docs"),
     ],

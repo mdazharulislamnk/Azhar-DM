@@ -292,7 +292,7 @@ def generate_pdf() -> Path:
             "Click the 'Load Temporary Add-on...' button.",
             "Browse into the 'extension-firefox' folder and select the file named  manifest.json.",
             "Azhar Download Manager Integration is now active! Refresh YouTube/Facebook tabs (F5) and test any download link.",
-            "Tip for permanent Firefox install: Sign the included release\\AzharDM-Firefox-Extension.zip for free on addons.mozilla.org (AMO) - once signed (.xpi), drag-and-drop it into Firefox permanently.",
+            "Tip for permanent Firefox install: Sign the included extension-packages\\AzharDM-Mozilla-Firefox-Extension.zip for free on addons.mozilla.org (AMO) - once signed (.xpi), drag-and-drop it into Firefox permanently.",
         ],
         accent=(217, 119, 6),
     )
@@ -323,7 +323,7 @@ def generate_pdf() -> Path:
         ("Extension shows 'Disconnected' or 'App Closed'", "Open Azhar Download Manager. Closing its main window minimizes it safely to the System Tray so background interception stays active (re-opening the app brings back your single existing window)."),
         ("Clicked file still downloaded in Edge/Chrome", "1) Open the extension popup and verify 'Enable automatic download interception' is checked and your category (Documents, Programs, Video, etc.) is checked. 2) After reinstalling Azhar DM, click Reload on the extension in edge://extensions or chrome://extensions."),
         ("YouTube or Facebook button does not appear", "Press F5 to refresh the tab after loading the extension. Make sure you are not in Fullscreen mode (the bar hides automatically in Fullscreen so it never blocks video)."),
-        ("Want automatic IDM-style browser popups for all users?", "Upload release\\AzharDM-Chrome-Edge-Extension.zip to Microsoft Edge Add-ons Store ($0 Free) or Chrome Web Store ($5), paste the Store ID into installer\\AzharDM.iss, and rebuild with scripts\\build.ps1."),
+        ("Want automatic IDM-style browser popups (Online Store + Offline Unpacked)?", "Upload extension-packages\\AzharDM-Microsoft-Edge-Extension.zip to Microsoft Edge Add-ons Store ($0 Free), AzharDM-Google-Chrome-Extension.zip to Chrome Web Store, or AzharDM-Mozilla-Firefox-Extension.zip to AMO. Paste the Store ID into adm\\browser_integration.py and installer\\AzharDM.iss, then rebuild with scripts\\build.ps1. Both online store and offline Load Unpacked work together!"),
     ]
     for prob, fix in issues:
         pdf.set_x(16)
